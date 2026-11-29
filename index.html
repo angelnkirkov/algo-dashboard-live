@@ -278,20 +278,24 @@ function render(d){
   if(eq!=null){labels.push("now");vals.push(eq)}
   const ds=[{label:"Equity",data:vals,borderColor:css("--acc"),backgroundColor:css("--band"),fill:true,pointRadius:0,tension:.15,borderWidth:2}];
   const P=d.projection;
-  if(P&&P.q&&P.start){
+  if(P&&P.q75&&P.q50&&P.start){
     // replay bands: month m since the start -> geometric interpolation between the monthly quantiles; shown for 13 months
     const s0=Date.parse(P.start+"T00:00:00Z"), dates=days.map(x=>x[0]); if(eq!=null)dates.push((d.updated_utc||"").slice(0,10));
     let base=null; for(const x of days){if(x[0]>=P.start){base=x[1];break}} if(base==null&&eq!=null&&dates[dates.length-1]>=P.start)base=eq;
-    const at=(ds_,j)=>{const m=(Date.parse(ds_+"T00:00:00Z")-s0)/86400000/30.4375; if(!(m>=0)||m>13||base==null)return null;
-      const a=Math.floor(m),b=Math.min(a+1,13),f=m-a,qa=P.q[a][j],qb=P.q[b][j]; return base*qa*Math.pow(qb/qa,f)};
-    const line=j=>dates.map(x=>at(x,j));
-    ds.push({label:"Replay 1-in-4 good",data:line(3),borderWidth:0,pointRadius:0,fill:"+1",backgroundColor:"rgba(128,128,128,.12)"},
-            {label:"Replay 1-in-4 bad",data:line(1),borderWidth:0,pointRadius:0,fill:false},
-            {label:"Replay median",data:line(2),borderColor:css("--muted"),borderDash:[5,4],pointRadius:0,borderWidth:1.2,fill:false},
-            {label:"Replay 1-in-10 bad",data:line(0),borderColor:css("--neg"),borderDash:[2,3],pointRadius:0,borderWidth:1,fill:false});
-    const x12=P.q[12];
-    $("#projnote").innerHTML=`From ${esc(P.start)}: ${esc(P.label)}${P.table==="with_withdrawals"?", EUR 230 out each month":""}. Dashed: the median window; shaded: the middle half of the windows; red dotted: a 1-in-10 bad window. `+
-      `After 12 months the median window is at ×${x12[2].toFixed(1)} of the start, 1-in-4 bad ×${x12[1].toFixed(1)}, 1-in-10 bad ×${x12[0].toFixed(1)}. A replay, not a forecast.`;
+    const at=(Q,ds_,j)=>{const m=(Date.parse(ds_+"T00:00:00Z")-s0)/86400000/30.4375; if(!(m>=0)||m>13||base==null)return null;
+      const a=Math.floor(m),b=Math.min(a+1,13),f=m-a,qa=Q[a][j],qb=Q[b][j]; return base*qa*Math.pow(qb/qa,f)};
+    const line=(Q,j)=>dates.map(x=>at(Q,x,j));
+    ds.push({label:"3/4 edge: 1-in-4 good",data:line(P.q75,3),borderWidth:0,pointRadius:0,fill:"+1",backgroundColor:"rgba(128,128,128,.12)"},
+            {label:"3/4 edge: 1-in-4 bad",data:line(P.q75,1),borderWidth:0,pointRadius:0,fill:false},
+            {label:"Median at 3/4 edge",data:line(P.q75,2),borderColor:css("--muted"),borderDash:[6,4],pointRadius:0,borderWidth:1.3,fill:false},
+            {label:"Median at half edge",data:line(P.q50,2),borderColor:css("--muted"),borderDash:[2,3],pointRadius:0,borderWidth:1.3,fill:false},
+            {label:"1-in-10 bad at half edge",data:line(P.q50,0),borderColor:css("--neg"),borderDash:[2,3],pointRadius:0,borderWidth:1,fill:false});
+    const x75=P.q75[12], x50=P.q50[12];
+    $("#projnote").innerHTML=`From ${esc(P.start)}: ${esc(P.label)}${P.table==="with_withdrawals"?", EUR 230 out each month":""}. `+
+      `How much of the backtested edge survives live is the big unknown, so two cases are shown: dashed = the median window at 3/4 of the edge, with the middle half of the windows shaded; `+
+      `dotted grey = the median window at half the edge (the planning case); red dotted = a 1-in-10 bad window at half the edge. `+
+      `After 12 months: ×${x75[2].toFixed(1)} (3/4 edge median), ×${x50[2].toFixed(1)} (half-edge median), ×${x50[0].toFixed(1)} (half edge, 1-in-10 bad). `+
+      `Above the half-edge median = a realistic or better outcome; below it for months (not weeks) = worth a closer look. A replay, not a forecast.`;
   }else{
     const g=1+d.expected_median_year, exp=days.map((x,i)=>first*Math.pow(g,i/365));
     if(eq!=null)exp.push(first*Math.pow(g,days.length/365));

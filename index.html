@@ -106,7 +106,7 @@ footer{color:var(--muted);font-size:12px;margin-top:8px}
   <section class="card"><h2>Bot health <span class="sub" id="hsum"></span></h2><div class="hl" id="health"></div></section>
   <section class="card"><h2>Coming up <span class="sub">today and tomorrow</span></h2><ul class="feed up" id="upc"></ul></section>
   <section class="card"><h2>Equity</h2><div class="chartbox"><canvas id="eq"></canvas></div>
-    <div class="sub" style="margin-top:6px">Dashed line: the simulation's median path at half the backtested edge (<span id="exp"></span> a year), from the first recorded day.</div></section>
+    <div class="sub" style="margin-top:6px" id="projnote">Dashed line: the simulation's median path at half the backtested edge (<span id="exp"></span> a year), from the first recorded day.</div></section>
   <section class="card"><h2>Waiting stop orders</h2><div class="scroll"><table class="tbl" id="pend"></table></div>
     <div class="sub" style="margin-top:6px">Breakout entries resting at the broker. When one fills, the other side is cancelled; unfilled orders expire at the cut-off.</div></section>
   <section class="card"><h2>Open positions <span class="sub" id="opensum"></span></h2><div class="scroll"><table class="tbl" id="open"></table></div></section>
@@ -273,17 +273,34 @@ function render(d){
     :`<tr><td class="muted">Collected from now on: each new trade records its fill and spread.</td></tr>`;
 
   // ---------- chart
-  $("#exp").textContent=pct(100*d.expected_median_year,0);
+  {const ex=$("#exp"); if(ex)ex.textContent=pct(100*d.expected_median_year,0);}
   const labels=days.map(x=>x[0].slice(5).split("-").reverse().join("/")), vals=days.map(x=>x[1]);
   if(eq!=null){labels.push("now");vals.push(eq)}
-  const g=1+d.expected_median_year, exp=days.map((x,i)=>first*Math.pow(g,i/365));
-  if(eq!=null)exp.push(first*Math.pow(g,days.length/365));
-  const ds=[{label:"Equity",data:vals,borderColor:css("--acc"),backgroundColor:css("--band"),fill:true,pointRadius:0,tension:.15,borderWidth:2},
-            {label:"Simulation median",data:exp,borderColor:css("--muted"),borderDash:[5,4],pointRadius:0,borderWidth:1.2,fill:false}];
+  const ds=[{label:"Equity",data:vals,borderColor:css("--acc"),backgroundColor:css("--band"),fill:true,pointRadius:0,tension:.15,borderWidth:2}];
+  const P=d.projection;
+  if(P&&P.q&&P.start){
+    // replay bands: month m since the start -> geometric interpolation between the monthly quantiles; shown for 13 months
+    const s0=Date.parse(P.start+"T00:00:00Z"), dates=days.map(x=>x[0]); if(eq!=null)dates.push((d.updated_utc||"").slice(0,10));
+    let base=null; for(const x of days){if(x[0]>=P.start){base=x[1];break}} if(base==null&&eq!=null&&dates[dates.length-1]>=P.start)base=eq;
+    const at=(ds_,j)=>{const m=(Date.parse(ds_+"T00:00:00Z")-s0)/86400000/30.4375; if(!(m>=0)||m>13||base==null)return null;
+      const a=Math.floor(m),b=Math.min(a+1,13),f=m-a,qa=P.q[a][j],qb=P.q[b][j]; return base*qa*Math.pow(qb/qa,f)};
+    const line=j=>dates.map(x=>at(x,j));
+    ds.push({label:"Replay 1-in-4 good",data:line(3),borderWidth:0,pointRadius:0,fill:"+1",backgroundColor:"rgba(128,128,128,.12)"},
+            {label:"Replay 1-in-4 bad",data:line(1),borderWidth:0,pointRadius:0,fill:false},
+            {label:"Replay median",data:line(2),borderColor:css("--muted"),borderDash:[5,4],pointRadius:0,borderWidth:1.2,fill:false},
+            {label:"Replay 1-in-10 bad",data:line(0),borderColor:css("--neg"),borderDash:[2,3],pointRadius:0,borderWidth:1,fill:false});
+    const x12=P.q[12];
+    $("#projnote").innerHTML=`From ${esc(P.start)}: ${esc(P.label)}${P.table==="with_withdrawals"?", EUR 230 out each month":""}. Dashed: the median window; shaded: the middle half of the windows; red dotted: a 1-in-10 bad window. `+
+      `After 12 months the median window is at ×${x12[2].toFixed(1)} of the start, 1-in-4 bad ×${x12[1].toFixed(1)}, 1-in-10 bad ×${x12[0].toFixed(1)}. A replay, not a forecast.`;
+  }else{
+    const g=1+d.expected_median_year, exp=days.map((x,i)=>first*Math.pow(g,i/365));
+    if(eq!=null)exp.push(first*Math.pow(g,days.length/365));
+    ds.push({label:"Simulation median",data:exp,borderColor:css("--muted"),borderDash:[5,4],pointRadius:0,borderWidth:1.2,fill:false});
+  }
   if(window.Chart&&Chart.prototype&&Chart.prototype.update){
     if(chart){chart.data.labels=labels;chart.data.datasets=ds;chart.update("none")}
     else chart=new Chart($("#eq"),{type:"line",data:{labels,datasets:ds},options:{responsive:true,maintainAspectRatio:false,interaction:{mode:"index",intersect:false},
-      plugins:{legend:{labels:{color:css("--muted"),boxWidth:12}},tooltip:{callbacks:{label:c=>c.dataset.label+": "+money(c.parsed.y)}}},
+      plugins:{legend:{labels:{color:css("--muted"),boxWidth:12,filter:it=>!/1-in-4/.test(it.text)}},tooltip:{callbacks:{label:c=>c.dataset.label+": "+money(c.parsed.y)}}},
       scales:{x:{ticks:{color:css("--muted"),maxTicksLimit:6},grid:{display:false}},y:{ticks:{color:css("--muted"),callback:v=>money(v,0)},grid:{color:css("--line")}}}}});
   }
 

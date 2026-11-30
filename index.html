@@ -170,7 +170,7 @@ function render(d){
   const iso=x=>`${x.getFullYear()}-${p2(x.getMonth()+1)}-${p2(x.getDate())}`;
   const monday=new Date(sd);monday.setDate(sd.getDate()-dow);
   const wk0=startEq(days,eq,iso(monday)), mo0=startEq(days,eq,`${sd.getFullYear()}-${p2(sd.getMonth()+1)}-01`);
-  const m=d.margin_pct||0, ddNow=peak?100*(1-eq/peak):0, bw=d.backtest_worst_dd||29;
+  const m=d.margin_pct||0, ddNow=peak?100*(1-eq/peak):0, bw=d.backtest_worst_dd||50, tw=d.typical_worst_dd||30;
   const cl=d.closed||[], Rs=cl.filter(c=>c.R!=null).map(c=>c.R);
   const wins=cl.filter(c=>c.pnl>0), gp=wins.reduce((a,c)=>a+c.pnl,0), gl=-cl.filter(c=>c.pnl<0).reduce((a,c)=>a+c.pnl,0);
   const avgR=Rs.length?Rs.reduce((a,b)=>a+b,0)/Rs.length:null;
@@ -181,7 +181,7 @@ function render(d){
     kpi("This week",pct(wk0?100*(eq/wk0-1):null,1),cls(eq-wk0),`<div class="s">${money(eq-wk0,0)}</div>`)+
     kpi("This month",pct(mo0?100*(eq/mo0-1):null,1),cls(eq-mo0),`<div class="s">${money(eq-mo0,0)}</div>`)+
     kpi("Since start",pct(first?100*(eq/first-1):null,1),cls(eq-first),`<div class="s">${money(eq-first,0)} · ${t(d.started).slice(0,5)}</div>`)+
-    kpi("From peak",pct(-ddNow,1),ddNow>0.05?"neg":"",`<div class="bar dd"><i style="width:${Math.min(100,100*ddNow/bw)}%"></i></div><div class="s">backtest worst −${bw.toFixed(0)}%</div>`)+
+    kpi("From peak",pct(-ddNow,1),ddNow>0.05?"neg":"",`<div class="bar dd" style="position:relative"><i style="width:${Math.min(100,100*ddNow/bw)}%"></i><b style="position:absolute;top:0;bottom:0;left:${Math.min(100,100*tw/bw)}%;width:2px;background:var(--muted)"></b></div><div class="s">mark: typical year −${tw.toFixed(0)}% · full: bad year −${bw.toFixed(0)}%</div>`)+
     kpi("Open risk",money(ro,0),"",`<div class="s">${eq?(100*ro/eq).toFixed(1):"–"}% if every stop is hit</div>`)+
     kpi("Margin used",m.toFixed(0)+"%","",`<div class="bar"><i style="width:${Math.min(100,100*m/d.margin_cap)}%"></i></div><div class="s">cap ${d.margin_cap}% · crypto ${d.crypto_cap}%</div>`)+
     kpi("Trades",String(cl.length),"",`<div class="s">${cl.length?Math.round(100*wins.length/cl.length):"–"}% won · avg ${r2(avgR)} · PF ${gl?(gp/gl).toFixed(2):"–"}</div>`)+

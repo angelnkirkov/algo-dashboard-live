@@ -157,7 +157,7 @@ function render(d){
   const pl=d.plan||{};
   const sk=pl.skips||{}, skm=(sk.modules||[]).filter(x=>x.events.includes("fomc")).map(x=>x.module);
   const fed=skm.length?" · Fed days off: "+skm.join(", ")+(sk.today_fomc?" (today!)":(sk.next_fomc?" (next "+sk.next_fomc.slice(5).split("-").reverse().join(".")+")":"")):"";
-  $("#plan").textContent=(pl.version||"")+(pl.stop_entries&&pl.stop_entries.length?" · stop entries: "+pl.stop_entries.join(", "):"")+(pl.lot_rounding?" · lots: "+pl.lot_rounding:"")+fed;
+  $("#plan").textContent=(pl.version||"")+(pl.stop_entries&&pl.stop_entries.length?" · stop entries: "+pl.stop_entries.join(", "):"")+(pl.lot_rounding?" · lots: "+pl.lot_rounding:"")+fed+((d.risk_scale??1)!==1?" · size ×"+(+d.risk_scale).toFixed(2).replace(/0$/,""):"");
   const now=Date.now()/1000, age=(now-Date.parse(d.updated_utc)/1000)/60;
   $("#upd").textContent=`updated ${new Date(d.updated_utc).toLocaleString()} (${Math.round(age)} min ago)`;
   const st=$("#state"); st.textContent=d.paused?"paused":(age>20?"no update for "+Math.round(age)+" min":"running");
@@ -170,7 +170,7 @@ function render(d){
   const iso=x=>`${x.getFullYear()}-${p2(x.getMonth()+1)}-${p2(x.getDate())}`;
   const monday=new Date(sd);monday.setDate(sd.getDate()-dow);
   const wk0=startEq(days,eq,iso(monday)), mo0=startEq(days,eq,`${sd.getFullYear()}-${p2(sd.getMonth()+1)}-01`);
-  const m=d.margin_pct||0, ddNow=peak?100*(1-eq/peak):0, bw=d.backtest_worst_dd||50, tw=d.typical_worst_dd||30;
+  const m=d.margin_pct||0, ddNow=peak?100*(1-eq/peak):0, ks=d.risk_scale??1, bw=(d.backtest_worst_dd||50)*ks, tw=(d.typical_worst_dd||30)*ks;
   const cl=d.closed||[], Rs=cl.filter(c=>c.R!=null).map(c=>c.R);
   const wins=cl.filter(c=>c.pnl>0), gp=wins.reduce((a,c)=>a+c.pnl,0), gl=-cl.filter(c=>c.pnl<0).reduce((a,c)=>a+c.pnl,0);
   const avgR=Rs.length?Rs.reduce((a,b)=>a+b,0)/Rs.length:null;
@@ -181,7 +181,7 @@ function render(d){
     kpi("This week",pct(wk0?100*(eq/wk0-1):null,1),cls(eq-wk0),`<div class="s">${money(eq-wk0,0)}</div>`)+
     kpi("This month",pct(mo0?100*(eq/mo0-1):null,1),cls(eq-mo0),`<div class="s">${money(eq-mo0,0)}</div>`)+
     kpi("Since start",pct(first?100*(eq/first-1):null,1),cls(eq-first),`<div class="s">${money(eq-first,0)} · ${t(d.started).slice(0,5)}</div>`)+
-    kpi("From peak",pct(-ddNow,1),ddNow>0.05?"neg":"",`<div class="bar dd" style="position:relative"><i style="width:${Math.min(100,100*ddNow/bw)}%"></i><b style="position:absolute;top:0;bottom:0;left:${Math.min(100,100*tw/bw)}%;width:2px;background:var(--muted)"></b></div><div class="s">mark: typical year −${tw.toFixed(0)}% · full: bad year −${bw.toFixed(0)}%</div>`)+
+    kpi("From peak",pct(-ddNow,1),ddNow>0.05?"neg":"",`<div class="bar dd" style="position:relative"><i style="width:${Math.min(100,100*ddNow/bw)}%"></i><b style="position:absolute;top:0;bottom:0;left:${Math.min(100,100*tw/bw)}%;width:2px;background:var(--muted)"></b></div><div class="s">mark: typical year −${tw.toFixed(0)}% · full: bad year −${bw.toFixed(0)}%${ks!==1?` (at size ×${ks})`:""}</div>`)+
     kpi("Open risk",money(ro,0),"",`<div class="s">${eq?(100*ro/eq).toFixed(1):"–"}% if every stop is hit</div>`)+
     kpi("Margin used",m.toFixed(0)+"%","",`<div class="bar"><i style="width:${Math.min(100,100*m/d.margin_cap)}%"></i></div><div class="s">cap ${d.margin_cap}% · crypto ${d.crypto_cap}%</div>`)+
     kpi("Trades",String(cl.length),"",`<div class="s">${cl.length?Math.round(100*wins.length/cl.length):"–"}% won · avg ${r2(avgR)} · PF ${gl?(gp/gl).toFixed(2):"–"}</div>`)+
@@ -282,8 +282,15 @@ function render(d){
     // replay bands: month m since the start -> geometric interpolation between the monthly quantiles; shown for 13 months
     const s0=Date.parse(P.start+"T00:00:00Z"), dates=days.map(x=>x[0]); if(eq!=null)dates.push((d.updated_utc||"").slice(0,10));
     let base=null; for(const x of days){if(x[0]>=P.start){base=x[1];break}} if(base==null&&eq!=null&&dates[dates.length-1]>=P.start)base=eq;
-    const at=(Q,ds_,j)=>{const m=(Date.parse(ds_+"T00:00:00Z")-s0)/86400000/30.4375; if(!(m>=0)||m>13||base==null)return null;
-      const a=Math.floor(m),b=Math.min(a+1,13),f=m-a,qa=Q[a][j],qb=Q[b][j]; return base*qa*Math.pow(qb/qa,f)};
+    // size actually traded (risk_scale history): each day's replay growth g becomes 1+k*(g-1); with k=1 this is the same
+    // geometric interpolation between the monthly quantiles as before
+    const SC=(P.scales&&P.scales.length?P.scales:[[P.start,1]]).slice().sort((x,y)=>x[0]<y[0]?-1:1);
+    const kAt=ds_=>{let k=1; for(const x of SC){if(x[0]<=ds_)k=+x[1]; else break} return k};
+    const at=(Q,ds_,j)=>{const T=(Date.parse(ds_+"T00:00:00Z")-s0)/86400000; if(!(T>=0)||T/30.4375>13||base==null)return null;
+      let v=base; for(let i=0;i<Math.floor(T)+1&&i<T+1e-9;i++){const t0=i, t1=Math.min(i+1,T); if(t1<=t0)break;
+        const m=(t0+t1)/2/30.4375, a=Math.min(Math.floor(m),12), qa=Q[a][j], qb=Q[a+1][j];
+        const g=Math.pow(qb/qa,(t1-t0)/30.4375), dd=new Date(s0+i*86400000).toISOString().slice(0,10);
+        v*=1+kAt(dd)*(g-1)} return v};
     const line=(Q,j)=>dates.map(x=>at(Q,x,j));
     ds.push({label:"3/4 edge: 1-in-4 good",data:line(P.q75,3),borderWidth:0,pointRadius:0,fill:"+1",backgroundColor:"rgba(128,128,128,.12)"},
             {label:"3/4 edge: 1-in-4 bad",data:line(P.q75,1),borderWidth:0,pointRadius:0,fill:false},
@@ -295,7 +302,8 @@ function render(d){
       `How much of the backtested edge survives live is the big unknown, so two cases are shown: dashed = the median window at 3/4 of the edge, with the middle half of the windows shaded; `+
       `dotted grey = the median window at half the edge (the planning case); red dotted = a 1-in-10 bad window at half the edge. `+
       `After 12 months: ×${x75[2].toFixed(1)} (3/4 edge median), ×${x50[2].toFixed(1)} (half-edge median), ×${x50[0].toFixed(1)} (half edge, 1-in-10 bad). `+
-      `Above the half-edge median = a realistic or better outcome; below it for months (not weeks) = worth a closer look. A replay, not a forecast.`;
+      `Above the half-edge median = a realistic or better outcome; below it for months (not weeks) = worth a closer look. A replay, not a forecast.`+
+      (SC.some(x=>+x[1]!==1)?` The lines follow the size the bot traded: `+SC.map(x=>`×${(+x[1])} from ${esc(x[0])}`).join(", ")+` (the ×-figures above are at full size).`:"");
   }else{
     const g=1+d.expected_median_year, exp=days.map((x,i)=>first*Math.pow(g,i/365));
     if(eq!=null)exp.push(first*Math.pow(g,days.length/365));

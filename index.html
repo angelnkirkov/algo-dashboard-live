@@ -323,10 +323,13 @@ function render(d){
     :`<tr><td class="muted">None waiting</td></tr>`;
 
   // ---------- open positions
+  const stopTag=p=>{const L=p.lock_r;                                 // stop in profit -> "+0.50R locked"; at the fill -> "BE"
+    if(L!=null&&L>=0.05) return ` <span class='muted'>(+${L.toFixed(2)}R locked)</span>`;
+    return p.be?" <span class='muted'>(BE)</span>":"";};
   const op=d.open||[], upl=op.reduce((a,p)=>a+(p.pnl||0),0);
   $("#opensum").innerHTML=op.length?`${op.length} · <span class="${cls(upl)}">${money(upl)}</span>`:"";
   $("#open").innerHTML=op.length?`<tr><th>Setup</th><th>Side</th><th class="n sm">Lots</th><th class="n sm">Entry</th><th class="n">Stop</th><th class="n sm">Target</th><th class="n">P/L</th><th class="n">Best</th><th class="n">Worst</th><th class="sm">Opened</th><th>Exit</th></tr>`+
-    op.map(p=>`<tr><td>${p.module}<div class="sub">${p.sym}</div></td><td>${p.side}</td><td class="n sm">${p.lots}</td><td class="n sm">${p.entry}</td><td class="n">${p.sl}${p.be?" <span class='muted'>(BE)</span>":""}</td><td class="n sm">${p.tp??"–"}</td><td class="n ${cls(p.pnl)}">${money(p.pnl)}</td><td class="n muted">${r2(p.best)}</td><td class="n muted">${p.worst==null?"–":r2(p.worst)}</td><td class="sm">${t(p.opened)}</td><td>${exitCell(p)}</td></tr>`).join("")
+    op.map(p=>`<tr><td>${p.module}<div class="sub">${p.sym}</div></td><td>${p.side}</td><td class="n sm">${p.lots}</td><td class="n sm">${p.entry}</td><td class="n">${p.sl}${stopTag(p)}</td><td class="n sm">${p.tp??"–"}</td><td class="n ${cls(p.pnl)}">${money(p.pnl)}</td><td class="n muted">${r2(p.best)}</td><td class="n muted">${p.worst==null?"–":r2(p.worst)}</td><td class="sm">${t(p.opened)}</td><td>${exitCell(p)}</td></tr>`).join("")
     :`<tr><td class="muted">No open positions</td></tr>`;
 
   // ---------- activity

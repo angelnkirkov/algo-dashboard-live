@@ -286,19 +286,24 @@ function render(d){
     // geometric interpolation between the monthly quantiles as before
     const SC=(P.scales&&P.scales.length?P.scales:[[P.start,1]]).slice().sort((x,y)=>x[0]<y[0]?-1:1);
     const kAt=ds_=>{let k=1; for(const x of SC){if(x[0]<=ds_)k=+x[1]; else break} return k};
-    const at=(Q,ds_,j)=>{const T=(Date.parse(ds_+"T00:00:00Z")-s0)/86400000; if(!(T>=0)||T/30.4375>13||base==null)return null;
+    // plan versions ([[from, q75, q50, label], ...]): each day grows with the table of the plan version running that day,
+    // so a plan change bends only the part of the lines after it
+    const VS=(P.versions&&P.versions.length?P.versions:[[P.start,P.q75,P.q50,P.label]]).slice().sort((x,y)=>x[0]<y[0]?-1:1);
+    const qAt=(ds_,w)=>{let q=VS[0]; for(const x of VS){if(x[0]<=ds_)q=x; else break} return w===75?q[1]:q[2]};
+    const at=(w,ds_,j)=>{const T=(Date.parse(ds_+"T00:00:00Z")-s0)/86400000; if(!(T>=0)||T/30.4375>13||base==null)return null;
       let v=base; for(let i=0;i<Math.floor(T)+1&&i<T+1e-9;i++){const t0=i, t1=Math.min(i+1,T); if(t1<=t0)break;
+        const dd=new Date(s0+i*86400000).toISOString().slice(0,10), Q=qAt(dd,w);
         const m=(t0+t1)/2/30.4375, a=Math.min(Math.floor(m),12), qa=Q[a][j], qb=Q[a+1][j];
-        const g=Math.pow(qb/qa,(t1-t0)/30.4375), dd=new Date(s0+i*86400000).toISOString().slice(0,10);
+        const g=Math.pow(qb/qa,(t1-t0)/30.4375);
         v*=1+kAt(dd)*(g-1)} return v};
-    const line=(Q,j)=>dates.map(x=>at(Q,x,j));
-    ds.push({label:"3/4 edge: 1-in-4 good",data:line(P.q75,3),borderWidth:0,pointRadius:0,fill:"+1",backgroundColor:"rgba(128,128,128,.12)"},
-            {label:"3/4 edge: 1-in-4 bad",data:line(P.q75,1),borderWidth:0,pointRadius:0,fill:false},
-            {label:"Median at 3/4 edge",data:line(P.q75,2),borderColor:css("--muted"),borderDash:[6,4],pointRadius:0,borderWidth:1.3,fill:false},
-            {label:"Median at half edge",data:line(P.q50,2),borderColor:css("--muted"),borderDash:[2,3],pointRadius:0,borderWidth:1.3,fill:false},
-            {label:"1-in-10 bad at half edge",data:line(P.q50,0),borderColor:css("--neg"),borderDash:[2,3],pointRadius:0,borderWidth:1,fill:false});
+    const line=(w,j)=>dates.map(x=>at(w,x,j));
+    ds.push({label:"3/4 edge: 1-in-4 good",data:line(75,3),borderWidth:0,pointRadius:0,fill:"+1",backgroundColor:"rgba(128,128,128,.12)"},
+            {label:"3/4 edge: 1-in-4 bad",data:line(75,1),borderWidth:0,pointRadius:0,fill:false},
+            {label:"Median at 3/4 edge",data:line(75,2),borderColor:css("--muted"),borderDash:[6,4],pointRadius:0,borderWidth:1.3,fill:false},
+            {label:"Median at half edge",data:line(50,2),borderColor:css("--muted"),borderDash:[2,3],pointRadius:0,borderWidth:1.3,fill:false},
+            {label:"1-in-10 bad at half edge",data:line(50,0),borderColor:css("--neg"),borderDash:[2,3],pointRadius:0,borderWidth:1,fill:false});
     const x75=P.q75[12], x50=P.q50[12];
-    $("#projnote").innerHTML=`From ${esc(P.start)}: ${esc(P.label)}${P.table==="with_withdrawals"?", EUR 230 out each month":""}. `+
+    $("#projnote").innerHTML=(VS.length>1?VS.map(x=>`From ${esc(x[0])}: ${esc(x[3]||"")}`).join("; ")+` (51 windows of 13 months)`:`From ${esc(P.start)}: ${esc(P.label)}`)+`${P.table==="with_withdrawals"?", EUR 230 out each month":""}. `+
       `How much of the backtested edge survives live is the big unknown, so two cases are shown: dashed = the median window at 3/4 of the edge, with the middle half of the windows shaded; `+
       `dotted grey = the median window at half the edge (the planning case); red dotted = a 1-in-10 bad window at half the edge. `+
       `After 12 months: ×${x75[2].toFixed(1)} (3/4 edge median), ×${x50[2].toFixed(1)} (half-edge median), ×${x50[0].toFixed(1)} (half edge, 1-in-10 bad). `+
